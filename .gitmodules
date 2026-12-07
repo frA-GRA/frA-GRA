@@ -20,3 +20,7 @@
 [submodule "ardupilot/ardupilot"]
 	path = ardupilot/ardupilot
 	url = https://github.com/ArduPilot/ardupilot.git
+[submodule "rcal-radio-bridge"]
+	path = rcal-radio-bridge
+	url = https://github.com/frA-GRA/rcal-radio-bridge.git
+	branch = main
