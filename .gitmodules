@@ -1,7 +1,7 @@
 [submodule "rcal"]
 	path = rcal
 	url = https://github.com/frA-GRA/rcal.git
-	branch = feat/132-schema-version-cfgs
+	branch = main
 [submodule "rcal-ardupilot"]
 	path = rcal-ardupilot
 	url = https://github.com/frA-GRA/rcal-ardupilot.git
