@@ -1,0 +1,31 @@
+# Builds rcal_radio_bridge, the relay that restores cross-ASB connectivity
+# (one instance runs in each of quad-1, quad-2, and gcs-1's pods; see
+# */CALConfig.toml's [radio_bridge] sections and */pod.yaml's
+# radio-bridge-<system> containers). Build with examples/2-quad-basic/build.sh,
+# which supplies the "radiobridge", "rcal", and "example" build contexts and
+# tags the result localhost/rcal_radio_bridge:2-quad-basic.
+#
+# rcal_radio_bridge is a generic, type-erased relay: it doesn't need
+# RCAL_XSD_PATH-driven generated message types at runtime the way rcal_sim or
+# cosmos-oms do. But it still links against the rcal crate, and rcal 3.0.1 on
+# crates.io doesn't compile against A-GRA (fixed in rcal#130, unreleased), so
+# the build still needs the rcal submodule patched in and RCAL_XSD_PATH
+# pointed at this example's small A-GRA_subset.xsd (not the ~5000-type full
+# UCI schema) to keep the build fast and schema-compatible. Mirrors
+# Containerfile.cosmos-oms's builder stage.
+FROM rust:slim-bookworm AS builder
+WORKDIR /build
+COPY --from=radiobridge Cargo.toml Cargo.lock ./
+COPY --from=radiobridge src ./src
+COPY --from=example A-GRA_subset.xsd gcs-1/CALConfig.toml ./config/
+# rcal 3.0.1 on crates.io doesn't compile against A-GRA (fixed in rcal#130); use the submodule until released
+COPY --from=rcal . /rcal
+RUN printf '\n[patch.crates-io]\nrcal = { path = "/rcal" }\nrcal_macros = { path = "/rcal/rcal_macros" }\n' >> Cargo.toml
+ENV RCAL_XSD_PATH=/build/config/A-GRA_subset.xsd
+ENV RCAL_CALCONFIG_PATH=/build/config/CALConfig.toml
+ENV RCAL_CALCONFIG_SERVICES=RadioBridge
+RUN cargo build --release
+
+FROM debian:bookworm-slim
+COPY --from=builder /build/target/release/rcal_radio_bridge /usr/local/bin/rcal_radio_bridge
+CMD ["/usr/local/bin/rcal_radio_bridge"]
