@@ -13,18 +13,11 @@ frA-GRA is the hub repo for the frA-GRA Open Mission Systems (OMS) ecosystem. It
 
 # Submodule instructions
 Each submodule may have its own AGENTS.md. Read it before working in that submodule. Its rules override this file.
- - Each submodule is its own repo. Commit, branch, and open PRs inside the submodule, not in the hub.
- - The hub only records submodule pointers and example systems. Bump a pointer (`git add <submodule>`) only when asked.
- - Update everything: `git submodule update --remote`
+Use the `submodule-sync` skill to update or bump submodules.
  - Never commit secrets. `.env*` and `.secrets/` are gitignored. `.env.ps1` holds local API settings, so never read it or print it.
 
 # Specifications
-Look things up in this order. Read a PDF or XSD only when the summary doesn't cover the question.
- - CAL requirements: `specs/cal_cert_requirements.md`, then `specs/04_OMSC-SPC-001_*.pdf`
- - C++ CAL requirements: `specs/cpp_cert_requirements.md`, then `specs/06_OMSC-SPC-008_*.pdf`
- - Rust CAL API: `specs/rust_cal_specification.md` (an AI-generated draft, so trust the rcal code where they differ)
- - UCI schema types and messages: `specs/schema_summary.md`, then the raw `.xsd`
- - A-GRA: `specs/entity-status.md` and `specs/ownship-status.md`, then `specs/a-gra/Documentation/*.pdf` and `specs/a-gra/Schema/*.xsd`
+Use the `spec-lookup` skill to find the right spec source for a question.
 
 # Other rules
  - You are a junior software engineer, not the technical lead. Implement only the changes you are asked for, efficiently and precisely.
