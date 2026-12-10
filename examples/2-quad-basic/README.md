@@ -53,11 +53,11 @@ Requires Docker 24+ with Compose V2. The image tags are placeholders. See each c
 
 ## Run with Podman
 
-`quad-1/pod.yaml`, `quad-2/pod.yaml`, and `gcs-1/pod.yaml` are Kubernetes Pod
-specs for `podman kube play`. Each quad pod runs `sitl-quad<N>`
+[`pod.yaml`](pod.yaml) holds three Kubernetes Pod specs for `podman kube
+play`: `quad1`, `quad2`, and `gcs1`. Each quad pod runs `sitl-quad<N>`
 (`localhost/ardupilot_sitl:latest`), `rcal-ardupilot-quad<N>`
 (`localhost/rcal_ardupilot:latest`), and `radio-bridge-quad<N>`
-(`localhost/rcal_radio_bridge:2-quad-basic`). `gcs-1/pod.yaml` runs `cosmos-oms`
+(`localhost/rcal_radio_bridge:2-quad-basic`). The `gcs1` pod runs `cosmos-oms`
 (`localhost/cosmos-oms:2-quad-basic`, standing in for `openc3-operator`) and
 `radio-bridge-gcs1` (same `rcal_radio_bridge` image) alongside
 every other container needed for a full COSMOS instance from the
@@ -72,7 +72,7 @@ there's no container that can join all three DDS domains directly anymore.
 `radio-bridge-<name>` restores the same connectivity instead: one instance
 per pod relays its system's local ASB to/from the others over a reliable UDP
 link on the shared `radio-net` Podman network (see the comment at the top of
-`gcs-1/pod.yaml`), with `gcs-1` as the hub — same star topology, same "quads
+[`pod.yaml`](pod.yaml)), with `gcs-1` as the hub — same star topology, same "quads
 see each other only through the hub" behavior, just over UDP hops instead of
 a multi-homed container.
 
@@ -98,14 +98,17 @@ Prerequisites:
   `examples/` so `RCAL_CALCONFIG_PATH` can find each `CALConfig.toml` under
   `/config/2-quad-basic/...`.
 
-Then [`./run.sh`](run.sh) creates the `radio-net` network (if it doesn't
-already exist) and plays `quad-1/pod.yaml`, `quad-2/pod.yaml`, and
-`gcs-1/pod.yaml` on it with `podman kube play`:
+Then [`./run.sh`](run.sh) creates the per-system networks `quad-1-net`
+(DDS domain 1) and `quad-2-net` (DDS domain 2) plus the shared `radio-net`
+ENet link, then plays `quad-1/pod.yaml`, `quad-2/pod.yaml`, and
+`gcs-1/pod.yaml` on them with `podman kube play`:
 
 ```bash
 ./build.sh
 ./run.sh          # play all three pods
 ./run.sh --down   # tear everything down
+./run.sh --clear  # tear down and wipe PVC volumes (fixes a container
+                  # stuck restart-looping on stale state)
 ```
 
 Equivalent by hand, from `examples/2-quad-basic/`:
@@ -124,11 +127,16 @@ podman volume create rcal-configs
 podman run --rm -v rcal-configs:/config -v "$(pwd)/..":/src:ro,z \
   docker.io/library/debian:bookworm-slim cp -r /src/. /config/
 
+podman network create quad-1-net
+podman network create quad-2-net
 podman network create radio-net
 
-podman kube play --network radio-net quad-1/pod.yaml
-podman kube play --network radio-net quad-2/pod.yaml
-podman kube play --network radio-net gcs-1/pod.yaml   # run from here: gcs-1's hostPath volumes are relative to examples/2-quad-basic
+podman kube play --network quad-1-net quad-1/pod.yaml
+podman network connect radio-net "$(podman ps --filter 'name=radio-bridge-quad1' --format '{{.Names}}' | head -1)"
+podman kube play --network quad-2-net quad-2/pod.yaml
+podman network connect radio-net "$(podman ps --filter 'name=radio-bridge-quad2' --format '{{.Names}}' | head -1)"
+podman kube play --network radio-net gcs-1/pod.yaml   # run from here: gcs1's hostPath volumes are relative to examples/2-quad-basic
 ```
 
-Tear down with `podman kube play <file> --down` for each.
+Tear down with `./run.sh --down` (plays `gcs-1/pod.yaml`, `quad-2/pod.yaml`,
+and `quad-1/pod.yaml` with `--down`).

@@ -1,0 +1,8 @@
+# Exclude files a native waf build or git checkout can leave behind in the
+# ardupilot/ submodule; any of these in the COPY ardupilot/ ./ layer would
+# bust the podman build cache on every rebuild even with no real changes.
+ardupilot/build/
+ardupilot/.git
+**/__pycache__/
+**/*.pyc
+**/*.o

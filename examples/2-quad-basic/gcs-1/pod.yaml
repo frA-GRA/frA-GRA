@@ -50,7 +50,7 @@ data:
   OPENC3_SR_BUCKET_USERNAME: scriptrunnerbucket
   OPENC3_SR_BUCKET_PASSWORD: scriptrunnerbucketpassword
   ANYCABLE_REDIS_URL: "redis://openc3:openc3password@openc3-redis:6379"
-  OPENC3_BUCKET_URL: "http://openc3-buckets:9000"
+  OPENC3_BUCKET_URL: "http://openc3-buckets:9001"
   OPENC3_BUCKET_USERNAME: openc3bucket
   OPENC3_BUCKET_PASSWORD: openc3bucketpassword
   OPENC3_CONFIG_BUCKET: config
@@ -130,6 +130,10 @@ spec:
           value: /devel/cacert.pem
         - name: NODE_EXTRA_CA_CERTS
           value: /devel/cacert.pem
+        # versitygw must not bind 9000: openc3-tsdb's QuestDB HTTP server
+        # needs 0.0.0.0:9000 in this pod's shared network namespace.
+        - name: VGW_PORT
+          value: ":9001"
       volumeMounts:
         - mountPath: /data
           name: openc3-object-pvc

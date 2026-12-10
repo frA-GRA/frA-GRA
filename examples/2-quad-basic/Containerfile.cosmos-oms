@@ -37,4 +37,4 @@ RUN gem build cosmos-oms.gemspec -o cosmos-oms.gem
 FROM docker.io/openc3inc/openc3-operator:${OPENC3_TAG}
 COPY --from=builder /build/target/release/oms_bridge /usr/local/bin/oms_bridge
 COPY --from=gem-builder /plugin/cosmos-oms.gem /cosmos-oms.gem
-COPY plugin_instance.json /plugin_instance.json
+COPY --from=example plugin_instance.json /plugin_instance.json

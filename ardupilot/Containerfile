@@ -8,11 +8,22 @@ FROM debian:bookworm-slim
 
 ARG DEBIAN_FRONTEND=noninteractive
 
-# git, python3-dev, and xfonts-base are installed below by
-# install-prereqs-ubuntu.sh itself (as part of its BASE_PKGS/SITL_PKGS and
-# venv setup); listing them here too would just duplicate that work.
+# System packages pulled forward from install-prereqs-ubuntu.sh's BASE_PKGS/
+# SITL_PKGS (bookworm, graphics-enabled) so this layer is cached independent
+# of the ardupilot/ source tree below. install-prereqs-ubuntu.sh still runs
+# later for the Python venv/pip packages; its own apt-get install of these
+# same packages becomes a no-op. Bump this list by hand if the submodule's
+# prereqs script changes its package set.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     sudo bash ca-certificates python3 python3-pip python3-empy iproute2 \
+    build-essential ccache g++ gawk git make wget valgrind screen \
+    python3-pexpect astyle python3-dev xterm xfonts-base \
+    libcsfml-dev libcsfml-audio2.5 libcsfml-graphics2.5 libcsfml-network2.5 \
+    libcsfml-system2.5 libcsfml-window2.5 libsfml-dev libsfml-audio2.5 \
+    libsfml-graphics2.5 libsfml-network2.5 libsfml-system2.5 libsfml-window2.5 \
+    python3.11-venv ppp fonts-freefont-ttf libfreetype6-dev libpng16-16 \
+    libportmidi-dev libsdl-image1.2-dev libsdl-mixer1.2-dev \
+    libsdl-ttf2.0-dev libsdl1.2-dev \
  && useradd --create-home --uid 10001 -G dialout sitl \
  && sh -c 'echo "sitl    ALL=(ALL:ALL) NOPASSWD: ALL" >> /etc/sudoers' \
  && mkdir /opt/ardupilot \
@@ -21,16 +32,29 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /opt/ardupilot
 USER sitl
 
-# Install build prerequisites from just the installer script first, so this
-# (slow) layer is cached until the script itself changes rather than on
-# every change to ArduPilot's source.
-ADD ardupilot/Tools/environment_install/* Tools/environment_install/
-ADD ardupilot/Tools/completion/* Tools/completion/
-ADD ardupilot/Tools/scripts/* Tools/scripts/
-RUN USER=sitl ./Tools/environment_install/install-prereqs-ubuntu.sh -y
+# Python venv + pip packages, extracted from install-prereqs-ubuntu.sh's
+# PYTHON_PKGS (bookworm, graphics-enabled) so this layer is cached
+# independent of the ardupilot/ source tree below. Bump this list by hand if
+# the submodule's prereqs script changes its package set.
+RUN python3 -m venv --system-site-packages ~/venv-ardupilot \
+ && . ~/venv-ardupilot/bin/activate \
+ && pip install -U pip packaging setuptools wheel attrdict3 \
+    lxml pymavlink pyserial MAVProxy geocoder empy==3.3.4 ptyprocess \
+    dronecan flake8 junitparser wsproto tabulate pygame intelhex numpy \
+    pyparsing psutil matplotlib scipy opencv-python pyyaml
 
 COPY --chown=sitl:sitl ardupilot/ ./
-RUN . ~/.profile && ./waf configure --board sitl \
+# The nested module sources (modules/waf, modules/gtest, mavlink, ...) are
+# copied with their .git links, so record the whole tree: that gives waf's
+# `git submodule status` checks something valid at runtime, and `git rev-parse`
+# a real repo to query for the version header. Then initialize the nested
+# modules at image-build time (needs network) so the runtime waf build sees
+# them as up to date instead of trying to clone them.
+RUN git init -q \
+ && git -c user.email=ci@local -c user.name=ci add -A \
+ && git -c user.email=ci@local -c user.name=ci commit -q -m container-build \
+ && git submodule update --init --recursive --depth 1
+RUN . ~/venv-ardupilot/bin/activate && ./waf configure --board sitl --no-submodule-update \
  && ./waf copter plane \
  && ./waf build --target bin/arducopter \
  && ./waf build --target bin/arduplane

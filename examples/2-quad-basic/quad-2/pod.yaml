@@ -1,14 +1,25 @@
-# Save the output of this file and use kubectl create -f to import
-# it into Kubernetes.
+# Run with: podman kube play --network quad-2-net quad-2/pod.yaml   (run from examples/2-quad-basic)
+# Tear down with: podman kube play quad-2/pod.yaml --down
 #
-# Created with podman-5.7.0
+# quad-2 system, DDS domain 2. Each service runs in its own pod (its own
+# network namespace) so rcal-ardupilot-quad2 (writer) and radio-bridge-quad2
+# (reader) do not share a localhost/0.0.0.0:7650 SO_REUSEPORT discovery
+# socket, which was dropping SPDP/SEDP discovery between them and preventing
+# any DATA from being routed.
+#
+# All three pods attach to quad-2-net (see run.sh), which also creates
+# radio-net and connects the radio-bridge pods to it for the ENet link to gcs-1.
+#
+# sitl-quad2 and rcal-ardupilot-quad2 share the rcal-sitl-quad2 pod so the
+# localhost MAVLink path (MAVPROXY_OUTS=udp:localhost:14550) keeps working.
+# radio-bridge-quad2 is a separate pod: it joins quad-2-net for DDS discovery
+# and data from rcal-ardupilot-quad2, and radio-net for the ENet relay to gcs-1.
 apiVersion: v1
 kind: Pod
 metadata:
-  creationTimestamp: "2026-11-19T20:15:12Z"
   labels:
-    app: quad2
-  name: quad2
+    app: quad2-sitl
+  name: rcal-sitl-quad2
 spec:
   containers:
   - env:
@@ -36,6 +47,22 @@ spec:
     volumeMounts:
     - mountPath: /config
       name: rcal-configs-pvc
+  volumes:
+  - name: quad2-sitl-data-pvc
+    persistentVolumeClaim:
+      claimName: quad2-sitl-data
+  - name: rcal-configs-pvc
+    persistentVolumeClaim:
+      claimName: rcal-configs
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    app: quad2-radio
+  name: radio-bridge-quad2
+spec:
+  containers:
   - env:
     - name: TERM
       value: xterm
@@ -48,9 +75,6 @@ spec:
     - mountPath: /config
       name: rcal-configs-pvc
   volumes:
-  - name: quad2-sitl-data-pvc
-    persistentVolumeClaim:
-      claimName: quad2-sitl-data
   - name: rcal-configs-pvc
     persistentVolumeClaim:
       claimName: rcal-configs

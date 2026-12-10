@@ -52,7 +52,3 @@ podman build \
   --build-context rcal=../../rcal/rcal \
   --build-context example=. \
   -f Containerfile.radio-bridge .
-
-podman volume exists rcal-configs || podman volume create rcal-configs
-podman run --rm -v rcal-configs:/config -v "$(cd .. && pwd)":/src:ro,z \
-  docker.io/library/debian:bookworm-slim cp -r /src/. /config/
