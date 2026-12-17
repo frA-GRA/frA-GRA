@@ -24,4 +24,4 @@ for output in "${outputs[@]}"; do
 done
 
 cd /data
-exec python3 /opt/ardupilot/Tools/autotest/sim_vehicle.py "${args[@]}"
+python3 /opt/ardupilot/Tools/autotest/sim_vehicle.py "${args[@]}"
