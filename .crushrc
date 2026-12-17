@@ -1,1 +1,4 @@
 mcp add wireshark --command wireshark-mcp --args serve --timeout 10
+provider add flyergpt --type messages --base-url "https://apim-n1ai-use2-flyer.azure-api.net/anthropic" --api-key "e1abae7912f94a6fbdf85a2964981d4e"
+
+model add flyergpt/claude-sonnet-5-5-2 --name "Sonnet 5.5.2" --context-window 128000 --default-max-tokens 128000

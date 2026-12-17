@@ -100,8 +100,13 @@ Prerequisites:
 
 Then [`./run.sh`](run.sh) creates the per-system networks `quad-1-net`
 (DDS domain 1) and `quad-2-net` (DDS domain 2) plus the shared `radio-net`
-ENet link, then plays `quad-1/pod.yaml`, `quad-2/pod.yaml`, and
-`gcs-1/pod.yaml` on them with `podman kube play`:
+ENet link, plays `quad-1/pod.yaml` and `quad-2/pod.yaml` on their respective
+networks, starts each `radio-bridge-quad<N>` as a separate container attached
+to both its system's network and `radio-net` (so its DDS participant does not
+share a namespace with rcal-ardupilot's), and plays `gcs-1/pod.yaml` and
+`radio-bridge-gcs1/pod.yaml` on `radio-net` (cosmos+oms_ingest in one pod,
+radio-bridge-gcs1 in its own pod — separate namespaces so DDS participants do
+not share a SO_REUSEPORT-bound discovery socket):
 
 ```bash
 ./build.sh
@@ -132,11 +137,23 @@ podman network create quad-2-net
 podman network create radio-net
 
 podman kube play --network quad-1-net quad-1/pod.yaml
-podman network connect radio-net "$(podman ps --filter 'name=radio-bridge-quad1' --format '{{.Names}}' | head -1)"
+podman run -d --name radio-bridge-quad1 \
+  --network quad-1-net --network radio-net \
+  -e RCAL_CALCONFIG_PATH=/config/2-quad-basic/quad-1/CALConfig.toml \
+  -v rcal-configs:/config:ro \
+  localhost/rcal_radio_bridge:2-quad-basic
+
 podman kube play --network quad-2-net quad-2/pod.yaml
-podman network connect radio-net "$(podman ps --filter 'name=radio-bridge-quad2' --format '{{.Names}}' | head -1)"
-podman kube play --network radio-net gcs-1/pod.yaml   # run from here: gcs1's hostPath volumes are relative to examples/2-quad-basic
+podman run -d --name radio-bridge-quad2 \
+  --network quad-2-net --network radio-net \
+  -e RCAL_CALCONFIG_PATH=/config/2-quad-basic/quad-2/CALConfig.toml \
+  -v rcal-configs:/config:ro \
+  localhost/rcal_radio_bridge:2-quad-basic
+
+podman kube play --network radio-net gcs-1/pod.yaml
+podman kube play --network radio-net radio-bridge-gcs1/pod.yaml   # run from here: hostPath volumes are relative to examples/2-quad-basic
 ```
 
-Tear down with `./run.sh --down` (plays `gcs-1/pod.yaml`, `quad-2/pod.yaml`,
-and `quad-1/pod.yaml` with `--down`).
+Tear down with `./run.sh --down` (stops and removes the radio-bridge
+containers, then plays `radio-bridge-gcs1/pod.yaml`, `gcs-1/pod.yaml`,
+`quad-2/pod.yaml`, and `quad-1/pod.yaml` with `--down`).

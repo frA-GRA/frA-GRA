@@ -7,36 +7,55 @@
 # checked out (git submodule update --init ../../cosmos-project).
 #
 # Usage:
-#   ./run.sh          # play all three pods
-#   ./run.sh --down   # tear all three pods down
+#   ./run.sh          # play all pods
+#   ./run.sh --down   # tear all pods down
+#   ./run.sh --clean  # tear down and wipe all networks and volumes
 #
-# Network topology:
-#   quad-1-net  : quad-1 system, DDS domain 1 (sitl + rcal-ardupilot in one
-#                 pod for localhost MAVLink; radio-bridge in its own pod).
+# Network topology (declared via io.podman.annotations.network in pod.yaml):
+#   quad-1-net  : quad-1 system, DDS domain 1. sitl + rcal-ardupilot-quad1
+#                 share one pod (localhost MAVLink). radio-bridge-quad1 runs
+#                 in its own pod on this network so its DDS participant does
+#                 not share a network namespace (and therefore a
+#                 SO_REUSEPORT-bound 0.0.0.0:7650 discovery socket) with
+#                 rcal-ardupilot's participant — that split was dropping
+#                 SPDP/SEDP discovery and preventing any DATA from reaching
+#                 the reader.
 #   quad-2-net  : quad-2 system, DDS domain 2 (same split).
-#   radio-net   : shared cross-system ENet radio link; each radio-bridge pod
-#                 is connected to it in addition to its system's network, so
-#                 it can reach radio-bridge-gcs1.
+#   radio-net   : shared cross-system ENet radio link. Each radio-bridge is
+#                 on both its system's network (DDS) and radio-net
+#                 (ENet relay to radio-bridge-gcs1).
 #
-# Each quad's radio-bridge is split into its own pod so its DDS domain-1/2
-# participant does not share a network namespace (and therefore a
-# SO_REUSEPORT-bound 0.0.0.0:7650 discovery socket) with rcal-ardupilot's
-# participant — that split was dropping SPDP/SEDP discovery and preventing
-# any DATA from reaching the reader.
+# gcs-1 pod: cosmos containers + cosmos-oms/oms_ingest on radio-net.
+# radio-bridge-gcs1 pod: radio-bridge-gcs1 alone on radio-net.
+# radio-bridge-quad1/quad2: on their system's network AND radio-net.
+#
+# All pod specs live in pod.yaml (one file). run.sh creates the three
+# networks and runs `podman kube play pod.yaml`; each pod joins its declared
+# network(s) via io.podman.annotations.network.
 set -eu
 cd "$(dirname "$0")"
 
-if [ "${1:-}" = "--down" ]; then
-    echo "Stopping pods..."
-    podman kube play gcs-1/pod.yaml --down
-    podman kube play quad-2/pod.yaml --down
-    podman kube play quad-1/pod.yaml --down
+cleanup_networks() {
+    podman network rm -f quad-1-net quad-2-net radio-net >/dev/null 2>&1 || true
+}
+cleanup_volumes() {
+    podman volume rm -f rcal-configs quad1-sitl-data quad2-sitl-data \
+        openc3-object-v openc3-tsdb-tmp-v openc3-tsdb-v openc3-redis-v \
+        openc3-redis-ephemeral-v openc3-gems-v openc3-cmd-tlm-api-tmp-v \
+        openc3-script-runner-api-tmp-v openc3-operator-tmp-v \
+        openc3-init-tmp-v >/dev/null 2>&1 || true
+}
+
+if [ "${1:-}" = "--clean" ]; then
+    podman kube play pod.yaml --down >/dev/null 2>&1 || true
+    cleanup_networks
+    cleanup_volumes
+    echo "All networks and volumes removed."
     exit 0
-elif [ "${1:-}" = "--clean" ]; then
-    echo "Deleting all networks..."
-    podman network rm -f quad-1-net quad-2-net radio-net
-    echo "Deleting all volumes..."
-    podman volume rm -f rcal-configs quad1-sitl-data quad2-sitl-data openc3-object-v openc3-tsdb-tmp-v openc3-tsdb-v openc3-redis-v openc3-redis-ephemeral-v openc3-cmd-tlm-api-tmp-v openc3-gems-v openc3-script-runner-api-tmp-v openc3-init-tmp-v openc3-operator-tmp-v
+fi
+
+if [ "${1:-}" = "--down" ]; then
+    podman kube play pod.yaml --down
     exit 0
 fi
 
@@ -48,24 +67,10 @@ podman network exists quad-1-net || podman network create quad-1-net
 podman network exists quad-2-net || podman network create quad-2-net
 podman network exists radio-net || podman network create radio-net
 
-# ── quad-1 ──────────────────────────────────────────────────────────────
-podman kube play --network quad-1-net quad-1/pod.yaml ||
-    { echo "ERROR: failed to start quad-1 pods" >&2; exit 1; }
-# Connect the radio-bridge to radio-net for the ENet link to gcs-1.
-podman network connect radio-net \
-    "$(podman ps --filter 'name=radio-bridge-quad1' --format '{{.Names}}' | head -1)" \
-    >/dev/null 2>&1 || true
-
-# ── quad-2 ──────────────────────────────────────────────────────────────
-podman kube play --network quad-2-net quad-2/pod.yaml ||
-    { echo "ERROR: failed to start quad-2 pods" >&2; exit 1; }
-podman network connect radio-net \
-    "$(podman ps --filter 'name=radio-bridge-quad2' --format '{{.Names}}' | head -1)" \
-    >/dev/null 2>&1 || true
-
-# ── gcs-1 (cosmos stack + cosmos-oms + radio-bridge-gcs1 stay in one pod) ─
-podman kube play --network radio-net gcs-1/pod.yaml ||
-    { echo "ERROR: failed to start gcs-1 pod" >&2; exit 1; }
+# Play all pods from pod.yaml; each pod joins its declared network(s) via
+# io.podman.annotations.network.
+podman kube play pod.yaml ||
+    { echo "ERROR: failed to play pod.yaml" >&2; exit 1; }
 
 # Wait for COSMOS to finish initializing (traefik answers on localhost:2900).
 URL=http://localhost:2900

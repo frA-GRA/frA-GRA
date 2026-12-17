@@ -19,6 +19,7 @@ level  = "info"
 id   = "quad_1"
 type = "dds"
 uri  = "1"
+interface = "eth0"
 
 [[service]]
 id    = "rcal_sim"
@@ -89,4 +90,4 @@ id = "ServiceStatus"
 
 [radio_bridge]
 bind  = "0.0.0.0:7777"
-peers = ["gcs1:7777"]
+peers = ["radio-bridge-gcs1:7777"]
