@@ -11,6 +11,9 @@
 #   ./run.sh --down   # tear all pods down
 #   ./run.sh --clean  # tear down and wipe all networks and volumes
 #
+# The cosmos-plugins directory must exist with proper permissions for the
+# initContainer to create plugin volumes. This is set up below.
+#
 # Network topology (declared via io.podman.annotations.network in pod.yaml):
 #   quad-1-net  : quad-1 system, DDS domain 1. sitl + rcal-ardupilot-quad1
 #                 share one pod (localhost MAVLink). radio-bridge-quad1 runs
@@ -60,6 +63,14 @@ if [ "${1:-}" = "--down" ]; then
 fi
 
 podman volume exists rcal-configs || podman volume create rcal-configs
+
+# Ensure the plugins directory exists with proper permissions for the
+# initContainer to create plugin volumes. The pod.yaml uses hostPath pointing
+# to ../../cosmos-project/plugins, so we need to ensure the DEFAULT subdirectory
+# exists there.
+mkdir -p ../../cosmos-project/plugins/DEFAULT
+chmod 777 ../../cosmos-project/plugins/DEFAULT
+
 podman run --rm -v rcal-configs:/config -v "$(cd .. && pwd)":/src:ro,z \
   docker.io/library/debian:bookworm-slim cp -r /src/. /config/
 
@@ -75,16 +86,22 @@ podman kube play pod.yaml ||
 # Wait for COSMOS to finish initializing (traefik answers on localhost:2900).
 URL=http://localhost:2900
 for i in $(seq 1 60); do
-    if curl -sf "$URL" >/dev/null 2>&1; then
-        echo
-        echo "System started. Open $URL in your browser."
-        exit 0
-    fi
-    echo -n "."
-    sleep 2
+   if curl -sf "$URL" >/dev/null 2>&1; then
+       echo
+       echo "System started. Open $URL in your browser."
+       echo ""
+       echo "=== Quick Status ==="
+       podman ps --format '{{.Names}}\t{{.Status}}' 2>/dev/null || echo "No pods found"
+       echo ""
+       exit 0
+   fi
+   echo -n "."
+   sleep 2
 done
 
 echo
 echo "ERROR: system did not start within 120 seconds ($URL unreachable)." >&2
 podman ps --format '{{.Names}}\t{{.Status}}' 2>/dev/null || true
+podman network ls 2>/dev/null || true
+podman volume ls 2>/dev/null || true
 exit 1
